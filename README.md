@@ -1,3 +1,4 @@
 # akos-lab2
 ЛР№2: Реализовать межпроцессное взаимодействие через файл дескриптор
-<img width="2720" height="1680" alt="диаграммка наша" src="https://github.com/user-attachments/assets/da29a792-2b2b-4a13-9e68-8817032cf117" />
+<img width="1152" height="720" alt="состояния" src="https://github.com/user-attachments/assets/0e39b48f-f5a8-4439-8e19-74110ac46dfe" />
+
