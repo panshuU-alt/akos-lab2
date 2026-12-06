@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 import fcntl
 
@@ -36,7 +37,7 @@ def write_file(text):
     finally:
         os.close(fd)
 
-    
+
 def parse(content):
     try:
         data = json.loads(content)
@@ -44,27 +45,33 @@ def parse(content):
         return None
     if not isinstance(data, dict) or len(data) != 1:
         return None
-        
-    # разбирает {"id": {"слово": значение}}   
+
     key = list(data)[0]
     message = data[key]
-    
-    # вот тут я хз надо вообще проверять что тут 6 символов или пох
-    if len(key) != 6:
+
+    if not re.fullmatch(r"[0-9a-f]{6}", key):  # id: ровно 6 hex-символов
         return None
-        
+
     if not isinstance(message, dict) or len(message) != 1:
         return None
-        
+
     word = list(message)[0]
-    
-    # возвращает (id, слово, значение) или None, если формат неверный
     return key, word, message[word]
+
+
+def find_id(content):
+    match = re.match(r'\s*\{\s*"([0-9a-f]{6})"', content)
+    if match:
+        return match.group(1)
+    return None
+
+
+def is_reply(value):
+    return isinstance(value, str) and (value == "pong" or value.startswith("error"))
 
 
 def main():
     state = "WAIT"
-    message = None
 
     print("[server] жду сообщение")
 
@@ -74,24 +81,30 @@ def main():
             message = parse(content)
             if content == "":
                 time.sleep(POLL)
-            elif message is not None and message[2] in ("pong", "error"):
-                time.sleep(POLL)  # это уже ответ сервера, ход клиента
+            elif message is not None and is_reply(message[2]):
+                time.sleep(POLL) 
             else:
                 state = "CHECK"
 
         elif state == "CHECK":
-            if message is None:
+            if message is None or message[2] != "": 
                 state = "ERROR"
             else:
                 state = "REPLY"
 
         elif state == "ERROR":
-            print(f"[server] ошибка: неверный формат {content!r}, очищаю")
-            write_file("")
+            print(f"[server] ошибка: неверный формат {content!r}")
+            client_id = find_id(content)
+            if client_id is None:
+                print("[server] адресата определить нельзя, очищаю файл")
+                write_file("")
+            else:
+                print(f"[server] отправляю ошибку клиенту {client_id}")
+                write_file(json.dumps({client_id: {"error": "error: неверный формат сообщения"}}, ensure_ascii=False))
             state = "WAIT"
 
         elif state == "REPLY":
-            client_id, word, value = message
+            client_id, word, _ = message
             if word == "ping":
                 answer = "pong"
             else:
@@ -101,5 +114,8 @@ def main():
             state = "WAIT"
 
 
+try:
+    main()
+except KeyboardInterrupt:
+    print("\n[server] остановлен")
 
-main()
