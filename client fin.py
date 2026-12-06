@@ -1,4 +1,4 @@
-#!/usr/bin/env python3 
+#!/usr/bin/env python3
 
 import os
 import time
@@ -7,10 +7,12 @@ import uuid
 import json
 
 PATH = "/media/sf_pingpong/pingpong.txt"
-POLL = 0.5 # каждые 0.5 сек лезем в файл и смотрим
-TIMEOUT = 30 # если прошло больше чем 30 сек, устали ждать, сервак не отвечает
+POLL = 0.5
+TIMEOUT = 30
 
-MY_ID = uuid.uuid4().hex[:6] 
+MY_ID = uuid.uuid4().hex[:6]
+message = ""  
+
 
 def lock(fd):
     try:
@@ -40,50 +42,71 @@ def write_file(text):
         os.close(fd)
 
 
-def get_answer(word):
-    # значение по нашему id и слову, пусто, пока сервер не ответил
+def write_if_empty(text):
+    fd = os.open(PATH, os.O_RDWR | os.O_CREAT, 0o666)
     try:
-        return json.loads(read_file())[str(MY_ID)][word]
-    except (ValueError, KeyError, TypeError):
+        lock(fd)
+        if os.read(fd, 1024).strip() != b"":
+            return False
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, text.encode())
+        os.fsync(fd)
+        return True
+    finally:
+        os.close(fd)
+
+
+def get_answer():
+    text = read_file()
+    try:
+        value = list(json.loads(text)[MY_ID].values())[0]
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         return ""
+    if value == "":
+        return ""  
+    return text
 
 
 def main():
-
+    global message
     print(f"[client] мой id: {MY_ID}")
     word = input("[client] введите сообщение: ")
     state = "SEND"
 
     while True:
         if state == "SEND":
-            if read_file() == "":
-                message = json.dumps({MY_ID: {word: ""}})
-                write_file(message)
+            message = json.dumps({MY_ID: {word: ""}})
+            if write_if_empty(message):
                 print(f"[client] отправлено {message}")
-                start = time.time() # фиксируем время отправки пинга
+                start = time.time()
                 state = "WAIT_PONG"
             else:
                 time.sleep(POLL)
 
         elif state == "WAIT_PONG":
-            answer = get_answer(word)
+            answer = get_answer()
             if answer != "":
                 write_file("")
                 state = "DONE"
             elif time.time() - start > TIMEOUT:
                 print("[client] таймаут: сервер не ответил")
+                if read_file() == message:  
+                    write_file("")  
                 return
             else:
                 time.sleep(POLL)
 
-
-            
         elif state == "DONE":
-            # красивый JSON, заново собираем словарь, чтобы print выглядел как {"54d73c": {"ping": "pong"}}
-            print(f"[client] ответ сервера: {json.dumps({MY_ID: {word: answer}})}")
+            print(f"[client] ответ сервера: {answer}")
             word = input("[client] введите сообщение: ")
             state = "SEND"
 
 
+try:
+    main()
+except KeyboardInterrupt:
+    if message != "" and read_file() == message:  
+        write_file("")  
+    print("\n[client] остановлен")
 
-main()
