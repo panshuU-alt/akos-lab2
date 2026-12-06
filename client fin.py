@@ -1,16 +1,16 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3 
 
 import os
 import time
 import fcntl
-import random
+import uuid
+import json
 
 PATH = "/media/sf_pingpong/pingpong.txt"
-POLL = 0.5
-TIMEOUT = 30
-COUNT = 3
-MY_ID = str(random.randint(100000, 999999))
+POLL = 0.5 # каждые 0.5 сек лезем в файл и смотрим
+TIMEOUT = 30 # если прошло больше чем 30 сек, устали ждать, сервак не отвечает
 
+MY_ID = uuid.uuid4().hex[:6] 
 
 def lock(fd):
     try:
@@ -40,24 +40,34 @@ def write_file(text):
         os.close(fd)
 
 
+def get_answer(word):
+    # значение по нашему id и слову, пусто, пока сервер не ответил
+    try:
+        return json.loads(read_file())[str(MY_ID)][word]
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 def main():
-    state = "SEND"
-    done = 0
 
     print(f"[client] мой id: {MY_ID}")
+    word = input("[client] введите сообщение: ")
+    state = "SEND"
 
     while True:
         if state == "SEND":
             if read_file() == "":
-                write_file(MY_ID + ";ping")
-                print(f"[client] отправлен {MY_ID};ping")
-                start = time.time()
+                message = json.dumps({MY_ID: {word: ""}})
+                write_file(message)
+                print(f"[client] отправлено {message}")
+                start = time.time() # фиксируем время отправки пинга
                 state = "WAIT_PONG"
             else:
                 time.sleep(POLL)
 
         elif state == "WAIT_PONG":
-            if read_file() == MY_ID + ";pong":
+            answer = get_answer(word)
+            if answer != "":
                 write_file("")
                 state = "DONE"
             elif time.time() - start > TIMEOUT:
@@ -66,19 +76,14 @@ def main():
             else:
                 time.sleep(POLL)
 
+
+            
         elif state == "DONE":
-            done = done + 1
-            if COUNT == 0:
-                print(f"[client] получен {MY_ID};pong, обмен {done} завершён")
-            else:
-                print(
-                    f"[client] получен {MY_ID};pong, обмен {done} из {COUNT} завершён"
-                )
-            if COUNT == 0 or done < COUNT:
-                time.sleep(1)
-                state = "SEND"
-            else:
-                return
+            # красивый JSON, заново собираем словарь, чтобы print выглядел как {"54d73c": {"ping": "pong"}}
+            print(f"[client] ответ сервера: {json.dumps({MY_ID: {word: answer}})}")
+            word = input("[client] введите сообщение: ")
+            state = "SEND"
+
 
 
 main()
