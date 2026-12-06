@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import json
 import os
 import time
 import fcntl
@@ -35,36 +36,70 @@ def write_file(text):
     finally:
         os.close(fd)
 
+    
+def parse(content):
+    try:
+        data = json.loads(content)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or len(data) != 1:
+        return None
+        
+    # разбирает {"id": {"слово": значение}}   
+    key = list(data)[0]
+    message = data[key]
+    
+    # вот тут я хз надо вообще проверять что тут 6 символов или пох
+    if len(key) != 6:
+        return None
+        
+    if not isinstance(message, dict) or len(message) != 1:
+        return None
+        
+    word = list(message)[0]
+    
+    # возвращает (id, слово, значение) или None, если формат неверный
+    return key, word, message[word]
+
 
 def main():
     state = "WAIT"
+    message = None
 
-    print("[server] жду ping")
+    print("[server] жду сообщение")
 
     while True:
         if state == "WAIT":
             content = read_file()
-            if content == "" or content.endswith(";pong"):
+            message = parse(content)
+            if content == "":
                 time.sleep(POLL)
+            elif message is not None and message[2] in ("pong", "error"):
+                time.sleep(POLL)  # это уже ответ сервера, ход клиента
             else:
                 state = "CHECK"
 
         elif state == "CHECK":
-            client_id = content.removesuffix(";ping")
-            if content.endswith(";ping") and client_id.isdigit():
-                state = "REPLY"
-            else:
+            if message is None:
                 state = "ERROR"
+            else:
+                state = "REPLY"
 
         elif state == "ERROR":
-            print(f"[server] ошибка: в файле {content!r}, очищаю")
+            print(f"[server] ошибка: неверный формат {content!r}, очищаю")
             write_file("")
             state = "WAIT"
 
         elif state == "REPLY":
-            print(f"[server] получен ping от {client_id}, отвечаю pong")
-            write_file(client_id + ";pong")
+            client_id, word, value = message
+            if word == "ping":
+                answer = "pong"
+            else:
+                answer = "error"
+            print(f"[server] от {client_id}: {word} -> {answer}")
+            write_file(json.dumps({client_id: {word: answer}}))
             state = "WAIT"
+
 
 
 main()
