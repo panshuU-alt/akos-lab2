@@ -48,7 +48,6 @@ def write_if_empty(text):
         lock(fd)
         if os.read(fd, 1024).strip() != b"":
             return False
-        os.lseek(fd, 0, os.SEEK_SET)
         os.ftruncate(fd, 0)
         os.write(fd, text.encode())
         os.fsync(fd)
